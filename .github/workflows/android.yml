@@ -1,0 +1,80 @@
+name: Build APKs
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          set -x
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          # API 37 ships as a minor-versioned package (android-37.0) on the stable channel.
+          sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+          sdkmanager --list_installed | tail -30
+
+      - name: Show toolchain versions
+        run: |
+          chmod +x gradlew
+          java -version
+          ./gradlew --version
+
+      - name: Build debug APKs
+        run: ./gradlew --no-daemon assembleDebug --stacktrace
+
+      - name: Collect APKs
+        if: always()
+        run: |
+          mkdir -p out
+          find . -path ./out -prune -o -name '*.apk' -print > apks.txt
+          while IFS= read -r f; do
+            [ -f "$f" ] || continue
+            mod=$(echo "$f" | awk -F/ '{for(i=1;i<=NF;i++) if($i=="build"){print $(i-1); exit}}')
+            cp "$f" "out/${mod:-unknown}-$(basename "$f")"
+          done < apks.txt
+          ls -lh out
+
+      - name: Upload APK artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apks-${{ github.sha }}
+          path: out/*.apk
+          if-no-files-found: warn
+
+      - name: Upload build reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-reports-${{ github.sha }}
+          path: |
+            **/build/reports/**
+            **/build/outputs/logs/**
+          if-no-files-found: ignore
