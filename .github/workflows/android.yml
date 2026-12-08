@@ -29,16 +29,28 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages
+      - name: Prepare Android SDK
         run: |
-          set -x
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          # API 37 ships as a minor-versioned package (android-37.0) on the stable channel.
-          sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
-          sdkmanager --list_installed | tail -30
+          set -eux
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "SDK_ROOT=$SDK_ROOT"
+          ls "$SDK_ROOT" || true
+          SDKMGR="$(ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1)"
+          if [ -z "$SDKMGR" ]; then
+            SDKMGR="$(command -v sdkmanager)"
+          fi
+          echo "SDKMGR=$SDKMGR"
+          "$SDKMGR" --version
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          # API 37 ships as the minor-versioned package android-37.0 on the stable channel.
+          "$SDKMGR" --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" \
+            || "$SDKMGR" --install "platform-tools" "build-tools;37.0.0"
+          "$SDKMGR" --list_installed | tail -30
+          ls "$SDK_ROOT/platforms" || true
+          {
+            echo "ANDROID_HOME=$SDK_ROOT"
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+          } >> "$GITHUB_ENV"
 
       - name: Show toolchain versions
         run: |
